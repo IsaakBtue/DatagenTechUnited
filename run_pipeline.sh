@@ -28,6 +28,7 @@ ROBOT="booster_t1"
 OUTPUT_DIR="outputs"
 SKIP_VO=true
 RECORD_VIDEO=true
+FORCE=false
 
 # Parse command line arguments
 while [[ $# -gt 0 ]]; do
@@ -52,6 +53,10 @@ while [[ $# -gt 0 ]]; do
             RECORD_VIDEO=false
             shift
             ;;
+        --force)
+            FORCE=true
+            shift
+            ;;
         -h|--help)
             echo "Usage: $0 --video <path_to_video> [options]"
             echo ""
@@ -63,6 +68,7 @@ while [[ $# -gt 0 ]]; do
             echo "  --output-dir DIR      Output directory (default: outputs)"
             echo "  --no-skip-vo          Don't skip visual odometry (use for moving camera)"
             echo "  --no-video            Don't record output video"
+            echo "  --force               Delete cached GVHMR outputs and reprocess from scratch"
             echo "  -h, --help            Show this help message"
             exit 0
             ;;
@@ -143,13 +149,21 @@ fi
 print_info "Step 1/3: Running GVHMR to extract human motion..."
 cd "$SCRIPT_DIR/GVHMR"
 
-GVHMR_CMD="python tools/demo/demo.py --video=$VIDEO_PATH"
+if [ "$FORCE" = true ]; then
+    GVHMR_CACHE_DIR="outputs/demo/$VIDEO_NAME"
+    if [ -d "$GVHMR_CACHE_DIR" ]; then
+        print_info "--force: Deleting cached GVHMR outputs at $GVHMR_CACHE_DIR"
+        rm -rf "$GVHMR_CACHE_DIR"
+    fi
+fi
+
+GVHMR_CMD="python tools/demo/demo.py --video=\"$VIDEO_PATH\""
 if [ "$SKIP_VO" = true ]; then
     GVHMR_CMD="$GVHMR_CMD -s"
 fi
 
 print_info "Running: $GVHMR_CMD"
-$GVHMR_CMD
+eval "$GVHMR_CMD"
 
 # Find the generated output (use absolute path)
 GVHMR_OUTPUT_DIR="$SCRIPT_DIR/GVHMR/outputs/demo/$VIDEO_NAME"
@@ -173,17 +187,17 @@ mkdir -p "$SCRIPT_DIR/$OUTPUT_DIR"
 OUTPUT_PKL="$SCRIPT_DIR/$OUTPUT_DIR/${VIDEO_NAME}_${ROBOT}.pkl"
 
 GMR_CMD="python scripts/gvhmr_to_robot.py \
-    --gvhmr_pred_file $HMR4D_FILE \
+    --gvhmr_pred_file \"$HMR4D_FILE\" \
     --robot $ROBOT \
     --rate_limit \
-    --save_path $OUTPUT_PKL"
+    --save_path \"$OUTPUT_PKL\""
 
 if [ "$RECORD_VIDEO" = true ]; then
     GMR_CMD="$GMR_CMD --record_video"
 fi
 
 print_info "Running GMR retargeting..."
-$GMR_CMD
+eval "$GMR_CMD"
 
 print_info "✓ Retargeting complete"
 print_info "  Robot motion saved: $OUTPUT_PKL"

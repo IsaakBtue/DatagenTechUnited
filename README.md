@@ -22,8 +22,8 @@ See the pipeline in action - from human video to robot motion:
 
 ```bash
 # 1. Clone the repository
-git clone https://github.com/IsaakBtue/DatagenTechUnited.git
-cd DatagenTechUnited
+git clone -b DataGenerationT1 https://gitlab.techunited.dev/tech-united-eindhoven/humanoid-rl.git
+cd humanoid-rl/DatagenerationT1
 
 # 2. Setup environment
 ./setup_environment.sh
@@ -44,6 +44,12 @@ cd DatagenTechUnited
 
 # 6. Run pipeline with sample video
 ./run_pipeline.sh --video data/intercept1.mp4
+
+# 7. (Optional) Render videos for all .pkl files in a folder
+python generate_videos_folder.py --dir outputs/pending_videos/
+
+# 8. (Optional) Run full pipeline on a whole folder of videos
+bash run_pipeline_folder.sh --dir /path/to/your/videos/
 ```
 
 
@@ -299,11 +305,26 @@ Process your first video (the included sample):
 
 ## Using Your Own Videos
 
-Once setup is complete, process any video:
+Once setup is complete, process a single video:
 
 ```bash
 ./run_pipeline.sh --video /path/to/your/video.mp4
 ```
+
+### Process a Whole Folder of Videos
+
+To run the full pipeline on every video in a folder at once:
+
+```bash
+bash run_pipeline_folder.sh --dir /path/to/your/videos/
+```
+
+**Example:**
+```bash
+bash run_pipeline_folder.sh --dir /home/isaak/DatagenTechUnited/zzzzqueuevideos/unprocessed_missing/
+```
+
+This processes each video in the folder sequentially through the full pipeline (GVHMR → GMR → MuJoCo), saving motion data to `outputs/` and visualizations to `videos/`.
 
 **Video Requirements:**
 - Single person clearly visible
@@ -314,6 +335,28 @@ Once setup is complete, process any video:
 **Example with moving camera:**
 ```bash
 ./run_pipeline.sh --video /path/to/video.mp4 --no-skip-vo
+```
+
+### Batch Rendering from .pkl Files
+
+If you have multiple `.pkl` motion files in a folder, render all of them at once:
+
+```bash
+python generate_videos_folder.py --dir outputs/pending_videos/
+```
+
+This scans `outputs/pending_videos/` for `.pkl` files and generates a visualization video for each one, saving them to `videos/`.
+
+**Options:**
+```bash
+python generate_videos_folder.py --dir <folder> [options]
+
+Options:
+  --dir DIR             Folder containing .pkl files (default: outputs/pending_videos/)
+  --file FILE           Single .pkl file to render (overrides --dir)
+  --robot NAME          Robot model (default: booster_t1)
+  --azimuth FLOAT       Camera azimuth angle (default: 90)
+  --out-dir DIR         Output directory for videos (default: videos/)
 ```
 
 ---
@@ -358,9 +401,6 @@ Options:
 **Examples:**
 
 ```bash
-# Different robot
-./run_pipeline.sh --video video.mp4 --robot unitree_g1
-
 # Moving camera
 ./run_pipeline.sh --video video.mp4 --no-skip-vo
 

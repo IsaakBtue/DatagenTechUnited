@@ -68,11 +68,35 @@ def load_gvhmr_pred_file(gvhmr_pred_file, smplx_body_model_path):
     # smpl_params_global['body_pose'] = smpl_params_global['body_pose'] @ rotation_matrix
     # smpl_params_global['global_orient'] = smpl_params_global['global_orient'] @ rotation_quat
     
+    pose_body   = smpl_params_global['body_pose'].numpy()
+    root_orient = smpl_params_global['global_orient'].numpy()
+    trans       = smpl_params_global['transl'].numpy()
+
+    # GVHMR's transformer needs temporal context to produce stable estimates.
+    # The first ~20 frames typically have large frame-to-frame jumps while the
+    # model warms up. Find where the sequence stabilises and trim everything
+    # before that point.
+    diffs = np.array([
+        np.linalg.norm(pose_body[i] - pose_body[i-1]) +
+        np.linalg.norm(root_orient[i] - root_orient[i-1])
+        for i in range(1, len(pose_body))
+    ])
+    stable_threshold = 0.25
+    stable_frames = np.where(diffs < stable_threshold)[0]
+    start_frame = int(stable_frames[0]) + 1 if len(stable_frames) > 0 else 0
+    # cap at 60 frames (2s) so we never discard too much of a short clip
+    start_frame = min(start_frame, 60)
+
+    if start_frame > 0:
+        pose_body   = pose_body[start_frame:]
+        root_orient = root_orient[start_frame:]
+        trans       = trans[start_frame:]
+
     smplx_data = {
-        'pose_body': smpl_params_global['body_pose'].numpy(),
+        'pose_body': pose_body,
         'betas': betas,
-        'root_orient': smpl_params_global['global_orient'].numpy(),
-        'trans': smpl_params_global['transl'].numpy(),
+        'root_orient': root_orient,
+        'trans': trans,
         "mocap_frame_rate": torch.tensor(30),
     }
 
@@ -85,7 +109,7 @@ def load_gvhmr_pred_file(gvhmr_pred_file, smplx_body_model_path):
         num_expression_coeffs=10,
     )
     
-    num_frames = smpl_params_global['body_pose'].shape[0]
+    num_frames = smplx_data['pose_body'].shape[0]
     # Expand betas to match num_frames
     betas_tensor = torch.tensor(smplx_data["betas"]).float().view(1, -1).expand(num_frames, -1)
     smplx_output = body_model(

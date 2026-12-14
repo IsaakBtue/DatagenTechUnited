@@ -101,11 +101,13 @@ class GeneralMotionRetargeting:
             self.ik_limits.append(mink.VelocityLimit(self.model, VELOCITY_LIMITS)) 
             
         self.setup_retarget_configuration()
-        
+
         self.ground_offset = 0.0
+        self._human_root_xy_offset = None  # set on first retarget call
 
     def setup_retarget_configuration(self):
         self.configuration = mink.Configuration(self.model)
+        self._human_root_xy_offset = None
     
         self.tasks1 = []
         self.tasks2 = []
@@ -174,6 +176,16 @@ class GeneralMotionRetargeting:
         # Update the task targets
         self.update_targets(human_data, offset_to_ground)
 
+        # Directly set root XYZ so the Waist body lands at the scaled pelvis target.
+        # qpos[:3] moves the Trunk (chest), not the Waist, so we subtract the
+        # current Trunk→Waist offset to get the correct Trunk position.
+        pelvis_pos = self.scaled_human_data[self.human_root_name][0]
+        trunk_id = self.configuration.model.body('Trunk').id
+        waist_id = self.configuration.model.body(self.robot_root_name).id
+        trunk_to_waist = self.configuration.data.xpos[waist_id] - self.configuration.data.xpos[trunk_id]
+        self.configuration.data.qpos[:3] = pelvis_pos - trunk_to_waist
+        mj.mj_forward(self.configuration.model, self.configuration.data)
+
         if self.use_ik_match_table1:
             # Solve the IK problem
             curr_error = self.error1()
@@ -241,13 +253,24 @@ class GeneralMotionRetargeting:
 
 
     def scale_human_data(self, human_data, human_root_name, human_scale_table):
-        
+
         human_data_local = {}
         root_pos, root_quat = human_data[human_root_name]
-        
-        # scale root
-        scaled_root_pos = human_scale_table[human_root_name] * root_pos
-        
+
+        # Scale root: only scale Z (height) to match robot proportions.
+        # XY translation is kept at full SMPL scale so the robot travels the
+        # same distance in the world that the human did.
+        scale = human_scale_table[human_root_name]
+        scaled_root_pos = root_pos.copy().astype(float)
+        scaled_root_pos[2] = root_pos[2] * scale
+
+        # On the first frame, record the XY offset so the robot starts at the
+        # world origin instead of wherever the camera happened to be placed.
+        # Z (height) is kept so the robot stands at the correct height.
+        if self._human_root_xy_offset is None:
+            self._human_root_xy_offset = np.array([scaled_root_pos[0], scaled_root_pos[1], 0.0])
+        scaled_root_pos = scaled_root_pos - self._human_root_xy_offset
+
         # scale other body parts in local frame
         for body_name in human_data.keys():
             if body_name not in human_scale_table:
@@ -257,7 +280,7 @@ class GeneralMotionRetargeting:
             else:
                 # transform to local frame (only position)
                 human_data_local[body_name] = (human_data[body_name][0] - root_pos) * human_scale_table[body_name]
-            
+
         # transform the human data back to the global frame
         human_data_global = {human_root_name: (scaled_root_pos, root_quat)}
         for body_name in human_data_local.keys():

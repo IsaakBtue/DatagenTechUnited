@@ -104,6 +104,13 @@ if __name__ == "__main__":
             os.makedirs(save_dir, exist_ok=True)
         qpos_list = []
     
+    # Warm up IK on the first frame so the robot starts in a converged pose
+    # rather than a half-solved neutral configuration.
+    print("Warming up IK on first frame...")
+    for _ in range(50):
+        retarget.retarget(smplx_data_frames[1])
+    print("Warm-up done.")
+
     # Start the viewer
     i = 0
 
@@ -124,11 +131,8 @@ if __name__ == "__main__":
             fps_counter = 0
             fps_start_time = current_time
         
-        # Update task targets.
-        smplx_data = smplx_data_frames[i]
-
         # retarget
-        qpos = retarget.retarget(smplx_data)
+        qpos = retarget.retarget(smplx_data_frames[i])
 
         # visualize
         robot_motion_viewer.step(
@@ -136,10 +140,10 @@ if __name__ == "__main__":
             root_rot=qpos[3:7],
             dof_pos=qpos[7:],
             human_motion_data=retarget.scaled_human_data,
-            # human_motion_data=smplx_data,
             human_pos_offset=np.array([0.0, 0.0, 0.0]),
             show_human_body_name=False,
             rate_limit=args.rate_limit,
+            follow_camera=False,
         )
         if args.save_path is not None:
             qpos_list.append(qpos)
@@ -150,6 +154,16 @@ if __name__ == "__main__":
         # save from wxyz to xyzw
         root_rot = np.array([qpos[3:7][[1,2,3,0]] for qpos in qpos_list])
         dof_pos = np.array([qpos[7:] for qpos in qpos_list])
+
+        # Override XY with exact SMPL translation from GVHMR (loop starts at
+        # frame 1, so trans[1:] aligns with qpos_list).
+        # SMPL is Y-up: X=lateral, Y=height, Z=depth.
+        # MuJoCo is Z-up: X=lateral, Y=-Z_smpl (depth), Z=Y_smpl (height).
+        smpl_trans = smplx_data['trans']  # (N, 3), already trimmed
+        n = len(qpos_list)
+        smpl_xy = smpl_trans[1:n+1]           # frames 1..n matching qpos_list
+        root_pos[:, 0] = smpl_xy[:, 0] - smpl_xy[0, 0]    # X: lateral, relative to start
+        root_pos[:, 1] = -(smpl_xy[:, 2] - smpl_xy[0, 2]) # Y: -depth, relative to start
         local_body_pos = None
         body_names = None
         

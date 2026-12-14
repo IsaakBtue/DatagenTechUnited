@@ -1,0 +1,9 @@
+python generate_videos_folder.py --dir outputs/pending_videos/
+
+bash run_pipeline_folder.sh --dir /home/isaak/DatagenTechUnited/zzzzqueuevideos/unprocessed_missing/
+
+
+Skip mosh:
+bash run_pipeline_folder.sh --force --dir /home/isaak/DatagenTechUnited/zzzzqueuevideos/unprocessed_missing/ 
+
+conda activate HumanoidDataGeneration
